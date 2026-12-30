@@ -60,7 +60,8 @@ canvas{display:block}
 </style>
 </head>
 <body>
-  <div id="tabbar"><button id="tab-img" class="active">画像</button><button id="tab-vid">動画</button></div>
+  <div id="tabbar"><button id="tab-img" class="active">画像</button><button id="tab-vid">動画</button><button id="tab-max">⛶ 最大化</button></div>
+<button id="maxexit">✕ 戻る</button>
 <h1>リビールブラシ</h1>
 
 <div id="device-bar">
@@ -2082,18 +2083,28 @@ sync();
 })();
 </script>
   <style>#v-app{padding:8px;background:#111;color:#eee;font:13px sans-serif}
-#v-app button{background:#222;color:#eee;border:1px solid #555;border-radius:6px;padding:5px 9px;font-size:13px}
+#v-app button,#v-app select{background:#222;color:#eee;border:1px solid #555;border-radius:6px;padding:5px 9px;font-size:13px}
 #v-app button.on{background:#36c;border-color:#8af}
 #v-app .r{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:6px 0}
-#v-app canvas{display:block;margin:0 auto;max-width:100%;max-height:60vh;background:#1a1a1a;border-radius:6px;touch-action:none}
+#v-app canvas{display:block;margin:0 auto;background:#1a1a1a;border-radius:6px;touch-action:none}
 #v-app input[type=number]{width:54px;background:#1a1a1a;color:#eee;border:1px solid #555;border-radius:6px;padding:4px}
-#tabbar{display:flex;gap:6px;margin-bottom:6px}</style>
+#tabbar{display:flex;gap:6px;margin-bottom:6px}
+#maxexit{display:none;position:fixed;top:8px;right:8px;z-index:99;opacity:0;transition:opacity .3s}
+body.max{overflow:hidden;background:#000}
+body.max #maxexit{display:block}
+body.max.show #maxexit{opacity:.9}
+body.max #tabbar,body.max h1,body.max #device-bar,body.max #file-row,body.max #controls-panel,body.max #v-app .r,body.max #v-app p{display:none!important}
+body.max #canvas-area{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:#000;z-index:30;margin:0;padding:0}
+body.max #v-app{padding:0;background:#000}
+body.max #v-app canvas{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:30;border-radius:0}</style>
 <div id="v-app" style="display:none">
 <div class="r">元動画<input type="file" id="v-f1" accept="video/*"> 生成後動画<input type="file" id="v-f2" accept="video/*"></div>
 <canvas id="v-cv" width="480" height="640"></canvas>
 <div class="r"><button id="v-play">再生</button><input type="range" id="v-seek" min="0" max="1000" value="0" style="flex:1"><button id="v-rec">録画</button></div>
+<div class="r">速度<select id="v-spd"><option value=".25">0.25x</option><option value=".5">0.5x</option><option value="1" selected>1x</option><option value="2">2x</option></select>
+  区間ループ<button id="v-la">A点</button><button id="v-lb">B点</button><button id="v-lc">解除</button></div>
 <div class="r">モード
-  <button id="v-m-brush" class="on">ブラシ</button><button id="v-m-erase">消しゴム</button><button id="v-m-frame">紳士枠</button>
+  <button id="v-m-brush" class="on">ブラシ</button><button id="v-m-erase">消しゴム</button><button id="v-m-torch">懐中電灯</button><button id="v-m-frame">紳士枠</button>
   太さ<input type="range" id="v-bs" min="10" max="200" value="50"><button id="v-reset">リセット</button></div>
 <div class="r">枠
   <button data-s="circle">○</button><button data-s="rect">□</button><button data-s="tri">△</button><button data-s="heart">♡</button><button data-s="star">☆</button>
@@ -2101,9 +2112,12 @@ sync();
   回転<input type="range" id="v-fr" min="0" max="360" value="0">
   <button id="v-fdel">選択を削除</button>
   <label><input type="checkbox" id="v-fo" checked>枠線</label></div>
+<div class="r">枠の動き<select id="v-mv"><option value="0">なし</option><option value="1">左右</option><option value="2">円</option><option value="3">ふわふわ</option></select>
+  速さ<input type="range" id="v-mvs" min="0.2" max="3" step="0.1" value="1"></div>
 <div class="r">全体リビール<input type="range" id="v-lv" min="0" max="100" value="0">
   <button id="v-auto">⇄ 自動往復</button>片道(秒)<input type="number" id="v-sec" value="3" min="0.5" step="0.5">
-  <label><input type="checkbox" id="v-sm" checked>なめらか</label></div>
+  <label><input type="checkbox" id="v-sm" checked>なめらか</label>
+  <button id="v-hold">押してる間 全面</button></div>
 <p style="color:#888">2本の動画は同じ長さ・サイズで用意してね。録画は映像のみ(音声なし)。</p>
 </div>
 <script>(function(){
@@ -2112,16 +2126,31 @@ const cv=$('cv'),cx=cv.getContext('2d');
 const mk=document.createElement('canvas'),mkx=mk.getContext('2d');
 const mm=document.createElement('canvas'),mmx=mm.getContext('2d');
 const tp=document.createElement('canvas'),tpx=tp.getContext('2d');
+const tr=document.createElement('canvas'),trx=tr.getContext('2d');
 let W=480,H=640;
-function size(w,h){const s=Math.min(1,720/Math.max(w,h));W=Math.round(w*s);H=Math.round(h*s);[cv,mk,mm,tp].forEach(c=>{c.width=W;c.height=H;});}
+const CAP=matchMedia('(pointer:coarse)').matches?720:1280;
+function fit(){
+  const mx=document.body.classList.contains('max');
+  const aw=mx?innerWidth:$('app').clientWidth-16, ah=mx?innerHeight:innerHeight*.75;
+  if(aw<=0)return;
+  const s=Math.min(aw/W,ah/H);
+  cv.style.width=Math.round(W*s)+'px';cv.style.height=Math.round(H*s)+'px';cv.style.maxWidth=cv.style.maxHeight='none';
+}
+function size(w,h){const s=Math.min(1,CAP/Math.max(w,h));W=Math.round(w*s);H=Math.round(h*s);[cv,mk,mm,tp,tr].forEach(c=>{c.width=W;c.height=H;});fit();}
+addEventListener('resize',fit);
 const mkv=()=>{const v=document.createElement('video');v.muted=true;v.loop=true;v.setAttribute('playsinline','');v.style.cssText='position:fixed;left:-9999px;width:2px';document.body.appendChild(v);return v;};
 const v1=mkv(),v2=mkv();
 $('f1').onchange=e=>{const f=e.target.files[0];if(!f)return;v1.src=URL.createObjectURL(f);v1.onloadedmetadata=()=>size(v1.videoWidth,v1.videoHeight);};
 $('f2').onchange=e=>{const f=e.target.files[0];if(f)v2.src=URL.createObjectURL(f);};
 $('play').onclick=()=>{if(v1.paused){v1.play();v2.play().catch(()=>{});$('play').textContent='停止';}else{v1.pause();v2.pause();$('play').textContent='再生';}};
 $('seek').oninput=e=>{const t=e.target.value/1000*(v1.duration||0);v1.currentTime=t;v2.currentTime=t;};
+$('spd').onchange=e=>{v1.playbackRate=v2.playbackRate=+e.target.value;};
+let la=0,lb=0;
+$('la').onclick=()=>{la=v1.currentTime;$('la').classList.add('on');};
+$('lb').onclick=()=>{lb=v1.currentTime;$('lb').classList.add('on');};
+$('lc').onclick=()=>{la=lb=0;$('la').classList.remove('on');$('lb').classList.remove('on');};
 
-// ---- 紳士枠 ----
+// ---- 紳士枠(動く) ----
 const UNIT={
   circle:new Path2D('M1 0A1 1 0 1 1 -1 0A1 1 0 1 1 1 0Z'),
   rect:new Path2D('M-1 -1H1V1H-1Z'),
@@ -2129,35 +2158,54 @@ const UNIT={
   heart:new Path2D('M0 .9C-1.3 -.1 -1 -1 -.5 -.9C-.2 -.85 0 -.55 0 -.35C0 -.55 .2 -.85 .5 -.9C1 -1 1.3 -.1 0 .9Z'),
   star:new Path2D((()=>{let s='';for(let i=0;i<10;i++){const a=-Math.PI/2+i*Math.PI/5,r=i%2?.45:1;s+=(i?'L':'M')+(Math.cos(a)*r).toFixed(3)+' '+(Math.sin(a)*r).toFixed(3);}return s+'Z';})())
 };
-let frames=[],sel=-1,fd=null;
-function framePath(f){const P=new Path2D(),r=f.s*Math.min(W,H)/2,t=f.rot*Math.PI/180;P.addPath(UNIT[f.t],{a:r*Math.cos(t),b:r*Math.sin(t),c:-r*Math.sin(t),d:r*Math.cos(t),e:f.x*W,f:f.y*H});return P;}
+let frames=[],sel=-1,fd=null,NOW=0;
+function off(f){
+  if(!f.mv)return[0,0];
+  const t=NOW*$('mvs').value;
+  if(f.mv==1)return[.25*Math.sin(t*2),0];
+  if(f.mv==2)return[.18*Math.cos(t*2),.18*Math.sin(t*2)];
+  return[.1*Math.sin(t*1.3)+.06*Math.sin(t*2.7),.1*Math.cos(t*1.7)+.05*Math.sin(t*2.3)];
+}
+function framePath(f){const P=new Path2D(),r=f.s*Math.min(W,H)/2,t=f.rot*Math.PI/180,o=off(f);P.addPath(UNIT[f.t],{a:r*Math.cos(t),b:r*Math.sin(t),c:-r*Math.sin(t),d:r*Math.cos(t),e:(f.x+o[0])*W,f:(f.y+o[1])*H});return P;}
 function allPath(){const P=new Path2D();frames.forEach(f=>P.addPath(framePath(f)));return P;}
 function outline(){frames.forEach((f,i)=>{cx.lineWidth=Math.max(2,W/200)*(i===sel?2:1);cx.strokeStyle=i===sel?'#ffd400':'#fff';cx.setLineDash([8,6]);cx.stroke(framePath(f));});cx.setLineDash([]);}
-function sync(){const f=frames[sel];if(f){$('fs').value=Math.round(f.s*100);$('fr').value=f.rot;}}
-document.querySelectorAll('#v-app [data-s]').forEach(b=>b.onclick=()=>{frames.push({t:b.dataset.s,x:.5,y:.5,s:.35,rot:0});sel=frames.length-1;setMode('frame');sync();});
+function sync(){const f=frames[sel];if(f){$('fs').value=Math.round(f.s*100);$('fr').value=f.rot;$('mv').value=f.mv||0;}}
+document.querySelectorAll('#v-app [data-s]').forEach(b=>b.onclick=()=>{frames.push({t:b.dataset.s,x:.5,y:.5,s:.35,rot:0,mv:+$('mv').value});sel=frames.length-1;setMode('frame');sync();});
 $('fs').oninput=e=>{if(frames[sel])frames[sel].s=e.target.value/100;};
 $('fr').oninput=e=>{if(frames[sel])frames[sel].rot=+e.target.value;};
+$('mv').onchange=e=>{if(frames[sel])frames[sel].mv=+e.target.value;};
 $('fdel').onclick=()=>{if(frames[sel]){frames.splice(sel,1);sel=-1;}};
 
-// ---- ブラシ/操作 ----
+// ---- ブラシ/懐中電灯 ----
 let mode='brush',last=null;
-function setMode(m){mode=m;['brush','erase','frame'].forEach(k=>$('m-'+k).classList.toggle('on',k===m));}
-['brush','erase','frame'].forEach(k=>$('m-'+k).onclick=()=>setMode(k));
+const MODES=['brush','erase','torch','frame'];
+function setMode(m){mode=m;MODES.forEach(k=>$('m-'+k).classList.toggle('on',k===m));}
+MODES.forEach(k=>$('m-'+k).onclick=()=>setMode(k));
 function pos(e){const r=cv.getBoundingClientRect();return{x:(e.clientX-r.left)*W/r.width,y:(e.clientY-r.top)*H/r.height};}
 function stroke(a,b){mkx.globalCompositeOperation=mode==='erase'?'destination-out':'source-over';mkx.strokeStyle='#fff';mkx.lineCap='round';mkx.lineWidth=$('bs').value*(W/480);mkx.beginPath();mkx.moveTo(a.x,a.y);mkx.lineTo(b.x+.01,b.y);mkx.stroke();}
+function torch(p){
+  const r=$('bs').value*(W/480),g=trx.createRadialGradient(p.x,p.y,0,p.x,p.y,r);
+  g.addColorStop(0,'rgba(255,255,255,1)');g.addColorStop(.6,'rgba(255,255,255,.8)');g.addColorStop(1,'rgba(255,255,255,0)');
+  trx.globalCompositeOperation='source-over';trx.fillStyle=g;trx.beginPath();trx.arc(p.x,p.y,r,0,7);trx.fill();
+}
+function torchLine(a,b){const r=$('bs').value*(W/480),n=Math.max(1,Math.ceil(Math.hypot(b.x-a.x,b.y-a.y)/(r/3)));for(let i=1;i<=n;i++)torch({x:a.x+(b.x-a.x)*i/n,y:a.y+(b.y-a.y)*i/n});}
 cv.onpointerdown=e=>{cv.setPointerCapture(e.pointerId);const p=pos(e);
   if(mode==='frame'){sel=-1;for(let i=frames.length-1;i>=0;i--)if(cx.isPointInPath(framePath(frames[i]),p.x,p.y)){sel=i;fd={dx:frames[i].x-p.x/W,dy:frames[i].y-p.y/H};break;}sync();}
+  else if(mode==='torch'){last=p;torch(p);}
   else{last=p;stroke(p,p);}};
 cv.onpointermove=e=>{const p=pos(e);
   if(mode==='frame'){const f=frames[sel];if(fd&&f){f.x=p.x/W+fd.dx;f.y=p.y/H+fd.dy;}}
-  else if(last){stroke(last,p);last=p;}};
+  else if(last){if(mode==='torch')torchLine(last,p);else stroke(last,p);last=p;}};
 cv.onpointerup=cv.onpointercancel=()=>{last=null;fd=null;};
-$('reset').onclick=()=>{mkx.clearRect(0,0,W,H);frames=[];sel=-1;$('lv').value=0;if(auto)$('auto').click();};
+$('reset').onclick=()=>{mkx.clearRect(0,0,W,H);trx.clearRect(0,0,W,H);frames=[];sel=-1;$('lv').value=0;if(auto)$('auto').click();};
 
-// ---- 全体リビール/自動往復 ----
-let auto=false,t0=0;
+// ---- 全体リビール/自動往復/押してる間 ----
+let auto=false,t0=0,hold=false;
 $('auto').onclick=()=>{auto=!auto;t0=performance.now();$('auto').classList.toggle('on',auto);};
+const hb=$('hold');hb.onpointerdown=()=>{hold=true;};
+['pointerup','pointerleave','pointercancel'].forEach(t=>hb.addEventListener(t,()=>{hold=false;}));
 function level(now){
+  if(hold)return 1;
   if(!auto)return $('lv').value/100;
   const ph=((now-t0)/1000/Math.max(.2,+$('sec').value||3))%2;
   const l=$('sm').checked?(ph<1?ph:2-ph):(ph<1?0:1);
@@ -2167,12 +2215,15 @@ function level(now){
 // ---- 描画ループ ----
 function draw(now){
   requestAnimationFrame(draw);
+  NOW=now/1000;
   if(v1.readyState<2)return;
+  if(lb>la&&v1.currentTime>=lb){v1.currentTime=la;v2.currentTime=la;}
   if(!v1.paused&&v2.readyState>1&&Math.abs(v2.currentTime-v1.currentTime)>.1)v2.currentTime=v1.currentTime;
   cx.drawImage(v1,0,0,W,H);
+  trx.globalCompositeOperation='destination-out';trx.fillStyle='rgba(0,0,0,.08)';trx.fillRect(0,0,W,H);
   const lv=level(now);
   if(v2.readyState>1){
-    mmx.globalCompositeOperation='source-over';mmx.globalAlpha=1;mmx.clearRect(0,0,W,H);mmx.drawImage(mk,0,0);
+    mmx.globalCompositeOperation='source-over';mmx.globalAlpha=1;mmx.clearRect(0,0,W,H);mmx.drawImage(mk,0,0);mmx.drawImage(tr,0,0);
     mmx.fillStyle='#fff';if(frames.length)mmx.fill(allPath());
     if(lv>0){mmx.globalAlpha=lv;mmx.fillRect(0,0,W,H);mmx.globalAlpha=1;}
     tpx.globalCompositeOperation='source-over';tpx.clearRect(0,0,W,H);tpx.drawImage(v2,0,0,W,H);
@@ -2194,13 +2245,27 @@ $('rec').onclick=()=>{
   rc.onstop=()=>{const b=new Blob(chunks,{type:rc.mimeType});const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download='reveal.'+(rc.mimeType.includes('mp4')?'mp4':'webm');a.click();rc=null;$('rec').textContent='録画';$('rec').classList.remove('on');};
   rc.start();$('rec').textContent='■ 録画停止';$('rec').classList.add('on');
 };
-})();
-(function(){
+
+// ---- タブ切替 / 最大化 ----
 const els=[...document.querySelectorAll('h1,#device-bar,#file-row,#main-area')];
-function tab(v){els.forEach(e=>e.style.display=v?'none':'');document.getElementById('v-app').style.display=v?'':'none';
-document.getElementById('tab-img').classList.toggle('active',!v);document.getElementById('tab-vid').classList.toggle('active',v);}
-document.getElementById('tab-img').onclick=()=>tab(false);
-document.getElementById('tab-vid').onclick=()=>tab(true);
+const g=id=>document.getElementById(id);
+function tab(v){els.forEach(e=>e.style.display=v?'none':'');g('v-app').style.display=v?'':'none';
+  g('tab-img').classList.toggle('active',!v);g('tab-vid').classList.toggle('active',v);if(v)fit();}
+g('tab-img').onclick=()=>tab(false);
+g('tab-vid').onclick=()=>tab(true);
+let ft=null;
+function flash(){document.body.classList.add('show');clearTimeout(ft);ft=setTimeout(()=>document.body.classList.remove('show'),2500);}
+function setMax(v){
+  document.body.classList.toggle('max',v);
+  if(v){const d=document.documentElement;if(d.requestFullscreen)d.requestFullscreen().catch(()=>{});}
+  else if(document.fullscreenElement)document.exitFullscreen();
+  flash();fit();dispatchEvent(new Event('resize'));
+}
+g('tab-max').onclick=()=>setMax(true);
+g('maxexit').onclick=()=>setMax(false);
+addEventListener('keydown',e=>{if(e.key==='Escape'&&document.body.classList.contains('max'))setMax(false);});
+document.addEventListener('fullscreenchange',()=>{if(!document.fullscreenElement&&document.body.classList.contains('max'))setMax(false);});
+['pointermove','pointerdown'].forEach(t=>document.addEventListener(t,()=>{if(document.body.classList.contains('max'))flash();}));
 })();</script>
 </body>
 </html>
