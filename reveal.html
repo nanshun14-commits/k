@@ -2125,9 +2125,11 @@ body.max #v-app canvas{position:fixed;left:50%;top:50%;transform:translate(-50%,
 const $=id=>document.getElementById('v-'+id);
 const cv=$('cv'),cx=cv.getContext('2d');
 const mk=document.createElement('canvas'),mkx=mk.getContext('2d');
-const mm=document.createElement('canvas'),mmx=mm.getContext('2d');
+const mm=document.createElement('canvas')
+  ,mmx=mm.getContext('2d');
 const tp=document.createElement('canvas'),tpx=tp.getContext('2d');
 const tr=document.createElement('canvas'),trx=tr.getContext('2d');
+const v2c=document.createElement('canvas'),v2x=v2c.getContext('2d');let v2has=false;v2c.width=480;v2c.height=640;
 let W=480,H=640;
 const CAP=matchMedia('(pointer:coarse)').matches?720:1280;
 function fit(){
@@ -2137,7 +2139,7 @@ function fit(){
   const s=Math.min(aw/W,ah/H);
   cv.style.width=Math.round(W*s)+'px';cv.style.height=Math.round(H*s)+'px';cv.style.maxWidth=cv.style.maxHeight='none';
 }
-function size(w,h){const s=Math.min(1,CAP/Math.max(w,h));W=Math.round(w*s);H=Math.round(h*s);[cv,mk,mm,tp,tr].forEach(c=>{c.width=W;c.height=H;});fit();}
+function size(w,h){const s=Math.min(1,CAP/Math.max(w,h));W=Math.round(w*s);H=Math.round(h*s);[cv,mk,mm,tp,tr,v2c].forEach(c=>{c.width=W;c.height=H;});fit();}
 addEventListener('resize',fit);
 const mkv=()=>{const v=document.createElement('video');v.muted=true;v.loop=true;v.setAttribute('playsinline','');v.style.cssText='position:fixed;left:-9999px;width:2px';document.body.appendChild(v);return v;};
 const v1=mkv(),v2=mkv();
@@ -2184,10 +2186,11 @@ function setMode(m){mode=m;MODES.forEach(k=>$('m-'+k).classList.toggle('on',k===
 MODES.forEach(k=>$('m-'+k).onclick=()=>setMode(k));
 function pos(e){const r=cv.getBoundingClientRect();return{x:(e.clientX-r.left)*W/r.width,y:(e.clientY-r.top)*H/r.height};}
 function stroke(a,b){mkx.globalCompositeOperation=mode==='erase'?'destination-out':'source-over';mkx.strokeStyle='#fff';mkx.lineCap='round';mkx.lineWidth=$('bs').value*(W/480);mkx.beginPath();mkx.moveTo(a.x,a.y);mkx.lineTo(b.x+.01,b.y);mkx.stroke();}
-function torch(p){
-  const r=$('bs').value*(W/480),g=trx.createRadialGradient(p.x,p.y,0,p.x,p.y,r);
+function torch(p,c){
+  c=c||trx;
+  const r=$('bs').value*(W/480),g=c.createRadialGradient(p.x,p.y,0,p.x,p.y,r);
   g.addColorStop(0,'rgba(255,255,255,1)');g.addColorStop(.6,'rgba(255,255,255,.8)');g.addColorStop(1,'rgba(255,255,255,0)');
-  trx.globalCompositeOperation='source-over';trx.fillStyle=g;trx.beginPath();trx.arc(p.x,p.y,r,0,7);trx.fill();
+  c.globalCompositeOperation='source-over';c.fillStyle=g;c.beginPath();c.arc(p.x,p.y,r,0,7);c.fill();
 }
 function torchLine(a,b){const r=$('bs').value*(W/480),n=Math.max(1,Math.ceil(Math.hypot(b.x-a.x,b.y-a.y)/(r/3)));for(let i=1;i<=n;i++)torch({x:a.x+(b.x-a.x)*i/n,y:a.y+(b.y-a.y)*i/n});}
 cv.onpointerdown=e=>{cv.setPointerCapture(e.pointerId);const p=pos(e);
@@ -2217,17 +2220,20 @@ function level(now){
 function draw(now){
   requestAnimationFrame(draw);
   NOW=now/1000;
+  const dt=Math.min(.1,(now-(draw.p||now))/1000);draw.p=now;
   if(v1.readyState<2)return;
   if(lb>la&&v1.currentTime>=lb){v1.currentTime=la;v2.currentTime=la;}
-  if(!v1.paused&&v2.readyState>1&&Math.abs(v2.currentTime-v1.currentTime)>.1)v2.currentTime=v1.currentTime;
+  if(!v1.paused&&!v2.seeking&&v2.readyState>1&&Math.abs(v2.currentTime-v1.currentTime)>.1)v2.currentTime=v1.currentTime;
   cx.drawImage(v1,0,0,W,H);
-  trx.globalCompositeOperation='destination-out';trx.fillStyle='rgba(0,0,0,.08)';trx.fillRect(0,0,W,H);
+  if(v2.readyState>1&&!v2.seeking){v2x.drawImage(v2,0,0,W,H);v2has=true;}
+  trx.globalCompositeOperation='destination-out';trx.fillStyle='rgba(0,0,0,'+(1-Math.exp(-dt/.7))+')';trx.fillRect(0,0,W,H);
   const lv=level(now);
-  if(v2.readyState>1){
+  if(v2has){
     mmx.globalCompositeOperation='source-over';mmx.globalAlpha=1;mmx.clearRect(0,0,W,H);mmx.drawImage(mk,0,0);mmx.drawImage(tr,0,0);
+    if(mode==='torch'&&last)torch(last,mmx);
     mmx.fillStyle='#fff';if(frames.length)mmx.fill(allPath());
     if(lv>0){mmx.globalAlpha=lv;mmx.fillRect(0,0,W,H);mmx.globalAlpha=1;}
-    tpx.globalCompositeOperation='source-over';tpx.clearRect(0,0,W,H);tpx.drawImage(v2,0,0,W,H);
+    tpx.globalCompositeOperation='source-over';tpx.clearRect(0,0,W,H);tpx.drawImage(v2c,0,0);
     tpx.globalCompositeOperation='destination-in';tpx.drawImage(mm,0,0);
     cx.drawImage(tp,0,0);
   }
