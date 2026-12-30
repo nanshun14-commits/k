@@ -234,6 +234,7 @@ let activeTouches={};
 let currentDevice='auto',currentLayout='landscape';
 
 function getMaxDisplaySize(){
+  if(document.body.classList.contains('max'))return{maxW:innerWidth,maxH:innerHeight};
   let device=currentDevice;
   if(device==='auto'){
     const w=window.innerWidth;
