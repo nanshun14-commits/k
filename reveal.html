@@ -2104,6 +2104,8 @@ body.max #v-app canvas{position:fixed;left:50%;top:50%;transform:translate(-50%,
 <div class="r"><button id="v-play">再生</button><input type="range" id="v-seek" min="0" max="1000" value="0" style="flex:1"><button id="v-rec">録画</button></div>
 <div class="r">速度<select id="v-spd"><option value=".25">0.25x</option><option value=".5">0.5x</option><option value="1" selected>1x</option><option value="2">2x</option></select>
   区間ループ<button id="v-la">A点</button><button id="v-lb">B点</button><button id="v-lc">解除</button></div>
+  <div class="r">音<select id="v-aud"><option value="0">なし</option><option value="1">元動画</option><option value="2">生成後動画</option><option value="3">見えてる土台に連動</option></select>
+  音量<input type="range" id="v-vol" min="0" max="100" value="80"></div>
 <div class="r">モード
   <button id="v-m-brush" class="on">ブラシ</button><button id="v-m-erase">消しゴム</button><button id="v-m-torch">懐中電灯</button><button id="v-m-frame">紳士枠</button>
   太さ<input type="range" id="v-bs" min="10" max="200" value="50"><button id="v-reset">リセット</button></div>
@@ -2149,7 +2151,7 @@ const mkv=()=>{const v=document.createElement('video');v.muted=true;v.loop=true;
 const v1=mkv(),v2=mkv();
 $('f1').onchange=e=>{const f=e.target.files[0];if(!f)return;v1.src=URL.createObjectURL(f);v1.onloadedmetadata=()=>size(v1.videoWidth,v1.videoHeight);};
 $('f2').onchange=e=>{const f=e.target.files[0];if(f)v2.src=URL.createObjectURL(f);};
-$('play').onclick=()=>{if(v1.paused){v1.play();v2.play().catch(()=>{});$('play').textContent='停止';}else{v1.pause();v2.pause();$('play').textContent='再生';}};
+$('play').onclick=()=>{initAudio();if(v1.paused){v1.play();v2.play().catch(()=>{});$('play').textContent='停止';}else{v1.pause();v2.pause();$('play').textContent='再生';}};
 $('seek').oninput=e=>{const t=e.target.value/1000*(v1.duration||0);v1.currentTime=t;v2.currentTime=t;};
 $('spd').onchange=e=>{v1.playbackRate=v2.playbackRate=+e.target.value;};
 let la=0,lb=0;
@@ -2258,7 +2260,29 @@ function swapTick(now){
 $('sw').onclick=()=>{swap=!swap;};
 $('swm').onchange=()=>{swNext=0;};
 const sh=$('swh');sh.onpointerdown=()=>{swHold=true;};
-['pointerup','pointerleave','pointercancel'].forEach(t=>sh.addEventListener(t,()=>{swHold=false;}));  
+['pointerup','pointerleave','pointercancel'].forEach(t=>sh.addEventListener(t,()=>{swHold=false;}));
+let ac=null,g1=null,g2=null,adst=null,audKey='';
+function initAudio(){
+  if(!ac){
+    ac=new (window.AudioContext||window.webkitAudioContext)();
+    adst=ac.createMediaStreamDestination();
+    [[v1,1],[v2,2]].forEach(([v,n])=>{
+      const s=ac.createMediaElementSource(v),gn=ac.createGain();
+      gn.gain.value=0;s.connect(gn);gn.connect(ac.destination);gn.connect(adst);
+      if(n===1)g1=gn;else g2=gn;
+      v.muted=false;
+    });
+  }
+  if(ac.state==='suspended')ac.resume();
+}
+function setAud(want){
+  if(!ac)return;
+  const vol=$('vol').value/100,key=want+'_'+vol;
+  if(key===audKey)return;audKey=key;
+  g1.gain.setTargetAtTime(want==1?vol:0,ac.currentTime,.02);
+  g2.gain.setTargetAtTime(want==2?vol:0,ac.currentTime,.02);
+}
+$('aud').onchange=initAudio;
 function draw(now){
   requestAnimationFrame(draw);
   NOW=now/1000;
@@ -2272,6 +2296,7 @@ function draw(now){
 if(v2.readyState>1&&!v2.seeking){v2x.drawImage(v2,0,0,W,H);v2has=true;}
 const sw=(swap!==swHold)&&v2has,A=sw?v2c:v1c,B=sw?v1c:v2c;
 cx.drawImage(A,0,0);
+const au=+$('aud').value;setAud(au==3?(sw?2:1):au);
   const lv=level(now);
   if(v2has){
     mmx.globalCompositeOperation='source-over';mmx.globalAlpha=1;mmx.clearRect(0,0,W,H);mmx.drawImage(mk,0,0);mmx.drawImage(tr,0,0);
@@ -2291,7 +2316,7 @@ let rc=null,chunks=[];
 $('rec').onclick=()=>{
   if(rc){rc.stop();return;}
   const mt=['video/mp4;codecs=avc1','video/mp4','video/webm;codecs=vp9','video/webm'].find(t=>MediaRecorder.isTypeSupported(t))||'';
-  rc=new MediaRecorder(cv.captureStream(30),mt?{mimeType:mt,videoBitsPerSecond:6e6}:{});chunks=[];
+  initAudio();const st=cv.captureStream(30);adst.stream.getAudioTracks().forEach(t=>st.addTrack(t));rc=new MediaRecorder(st,mt?{mimeType:mt,videoBitsPerSecond:6e6}:{});chunks=[];
   rc.ondataavailable=e=>e.data.size&&chunks.push(e.data);
   rc.onstop=()=>{const b=new Blob(chunks,{type:rc.mimeType});const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download='reveal.'+(rc.mimeType.includes('mp4')?'mp4':'webm');a.click();rc=null;$('rec').textContent='録画';$('rec').classList.remove('on');};
   rc.start();$('rec').textContent='■ 録画停止';$('rec').classList.add('on');
