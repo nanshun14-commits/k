@@ -2114,7 +2114,10 @@ body.max #v-app canvas{position:fixed;left:50%;top:50%;transform:translate(-50%,
   <button id="v-fdel">選択を削除</button>
   <label><input type="checkbox" id="v-fo" checked>枠線</label></div>
 <div class="r">枠の動き<select id="v-mv"><option value="0">なし</option><option value="1">左右</option><option value="2">円</option><option value="3">ふわふわ</option></select>
-  速さ<input type="range" id="v-mvs" min="0.2" max="3" step="0.1" value="1"></div>
+  <option value="4">ランダム徘徊</option><option value="5">DVDバウンス</option>速さ<input type="range" id="v-mvs" min="0.2" max="3" step="0.1" value="1"></div>
+<div class="r">入れ替え<button id="v-sw">⇄ 入れ替える</button><button id="v-swh">押してる間だけ</button>
+  <select id="v-swm"><option value="0">手動</option><option value="1">自動(一定)</option><option value="2">乱数</option><option value="3">乱数チラ見せ</option></select>
+  間隔(秒)<input type="number" id="v-swa" value="3" min="0.2" step="0.1">〜<input type="number" id="v-swb" value="8" min="0.2" step="0.1"></div>
 <div class="r">全体リビール<input type="range" id="v-lv" min="0" max="100" value="0">
   <button id="v-auto">⇄ 自動往復</button>片道(秒)<input type="number" id="v-sec" value="3" min="0.5" step="0.5">
   <label><input type="checkbox" id="v-sm" checked>なめらか</label>
@@ -2130,6 +2133,7 @@ const mm=document.createElement('canvas')
 const tp=document.createElement('canvas'),tpx=tp.getContext('2d');
 const tr=document.createElement('canvas'),trx=tr.getContext('2d');
 const v2c=document.createElement('canvas'),v2x=v2c.getContext('2d');let v2has=false;v2c.width=480;v2c.height=640;
+const v1c=document.createElement('canvas'),v1x=v1c.getContext('2d');v1c.width=480;v1c.height=640;
 let W=480,H=640;
 const CAP=matchMedia('(pointer:coarse)').matches?720:1280;
 function fit(){
@@ -2139,7 +2143,7 @@ function fit(){
   const s=Math.min(aw/W,ah/H);
   cv.style.width=Math.round(W*s)+'px';cv.style.height=Math.round(H*s)+'px';cv.style.maxWidth=cv.style.maxHeight='none';
 }
-function size(w,h){const s=Math.min(1,CAP/Math.max(w,h));W=Math.round(w*s);H=Math.round(h*s);[cv,mk,mm,tp,tr,v2c].forEach(c=>{c.width=W;c.height=H;});fit();}
+function size(w,h){const s=Math.min(1,CAP/Math.max(w,h));W=Math.round(w*s);H=Math.round(h*s);[cv,mk,mm,tp,tr,v2c,v1c].forEach(c=>{c.width=W;c.height=H;});fit();}
 addEventListener('resize',fit);
 const mkv=()=>{const v=document.createElement('video');v.muted=true;v.loop=true;v.setAttribute('playsinline','');v.style.cssText='position:fixed;left:-9999px;width:2px';document.body.appendChild(v);return v;};
 const v1=mkv(),v2=mkv();
@@ -2163,7 +2167,7 @@ const UNIT={
 };
 let frames=[],sel=-1,fd=null,NOW=0;
 function off(f){
-  if(!f.mv)return[0,0];
+  if(!f.mv||f.mv>=4)return[0,0];
   const t=NOW*$('mvs').value;
   if(f.mv==1)return[.25*Math.sin(t*2),0];
   if(f.mv==2)return[.18*Math.cos(t*2),.18*Math.sin(t*2)];
@@ -2186,11 +2190,9 @@ function setMode(m){mode=m;MODES.forEach(k=>$('m-'+k).classList.toggle('on',k===
 MODES.forEach(k=>$('m-'+k).onclick=()=>setMode(k));
 function pos(e){const r=cv.getBoundingClientRect();return{x:(e.clientX-r.left)*W/r.width,y:(e.clientY-r.top)*H/r.height};}
 function stroke(a,b){mkx.globalCompositeOperation=mode==='erase'?'destination-out':'source-over';mkx.strokeStyle='#fff';mkx.lineCap='round';mkx.lineWidth=$('bs').value*(W/480);mkx.beginPath();mkx.moveTo(a.x,a.y);mkx.lineTo(b.x+.01,b.y);mkx.stroke();}
-function torch(p,c){
-  c=c||trx;
-  const r=$('bs').value*(W/480),g=c.createRadialGradient(p.x,p.y,0,p.x,p.y,r);
-  g.addColorStop(0,'rgba(255,255,255,1)');g.addColorStop(.6,'rgba(255,255,255,.8)');g.addColorStop(1,'rgba(255,255,255,0)');
-  c.globalCompositeOperation='source-over';c.fillStyle=g;c.beginPath();c.arc(p.x,p.y,r,0,7);c.fill();
+function torch(p){
+  const r=$('bs').value*(W/480)/2;
+  trx.globalCompositeOperation='source-over';trx.fillStyle='#fff';trx.beginPath();trx.arc(p.x,p.y,r,0,7);trx.fill();
 }
 function torchLine(a,b){const r=$('bs').value*(W/480),n=Math.max(1,Math.ceil(Math.hypot(b.x-a.x,b.y-a.y)/(r/3)));for(let i=1;i<=n;i++)torch({x:a.x+(b.x-a.x)*i/n,y:a.y+(b.y-a.y)*i/n});}
 cv.onpointerdown=e=>{cv.setPointerCapture(e.pointerId);const p=pos(e);
@@ -2200,7 +2202,7 @@ cv.onpointerdown=e=>{cv.setPointerCapture(e.pointerId);const p=pos(e);
 cv.onpointermove=e=>{const p=pos(e);
   if(mode==='frame'){const f=frames[sel];if(fd&&f){f.x=p.x/W+fd.dx;f.y=p.y/H+fd.dy;}}
   else if(last){if(mode==='torch')torchLine(last,p);else stroke(last,p);last=p;}};
-cv.onpointerup=cv.onpointercancel=()=>{last=null;fd=null;};
+cv.onpointerup=cv.onpointercancel=()=>{last=null;fd=null;trx.clearRect(0,0,W,H);};
 $('reset').onclick=()=>{mkx.clearRect(0,0,W,H);trx.clearRect(0,0,W,H);frames=[];sel=-1;$('lv').value=0;if(auto)$('auto').click();};
 
 // ---- 全体リビール/自動往復/押してる間 ----
@@ -2217,23 +2219,66 @@ function level(now){
 }
 
 // ---- 描画ループ ----
+function initMv(f){
+  if(f.vx===undefined){const a=Math.random()*6.283;f.vx=Math.cos(a);f.vy=Math.sin(a);}
+  if(f.tx===undefined){f.tx=Math.random();f.ty=Math.random();}
+}
+function stepFrames(dt){
+  const sp=.25*$('mvs').value,m=Math.min(W,H)/2;
+  frames.forEach((f,i)=>{
+    if(f.mv<4||(fd&&i===sel))return;
+    initMv(f);
+    const rx=Math.min(.5,f.s*m/W),ry=Math.min(.5,f.s*m/H);
+    if(f.mv==5){
+      f.x+=f.vx*sp*dt;f.y+=f.vy*sp*dt;
+      if(f.x-rx<0){f.x=rx;f.vx=Math.abs(f.vx);}else if(f.x+rx>1){f.x=1-rx;f.vx=-Math.abs(f.vx);}
+      if(f.y-ry<0){f.y=ry;f.vy=Math.abs(f.vy);}else if(f.y+ry>1){f.y=1-ry;f.vy=-Math.abs(f.vy);}
+    }else{
+      if(Math.hypot(f.tx-f.x,f.ty-f.y)<.05){f.tx=rx+Math.random()*(1-2*rx);f.ty=ry+Math.random()*(1-2*ry);}
+      const d=Math.hypot(f.tx-f.x,f.ty-f.y)||1,k=Math.min(1,dt*2);
+      f.vx+=((f.tx-f.x)/d-f.vx)*k;f.vy+=((f.ty-f.y)/d-f.vy)*k;
+      f.x+=f.vx*sp*1.6*dt;f.y+=f.vy*sp*1.6*dt;
+    }
+  });
+}
+let swap=false,swNext=0,swHold=false;
+function nextDur(m){
+  const a=+$('swa').value||3,b=Math.max(a,+$('swb').value||a);
+  if(m==1)return a;
+  if(m==3&&swap)return .1+Math.random()*.3;
+  return a+Math.random()*(b-a);
+}
+function swapTick(now){
+  $('sw').classList.toggle('on',swap);
+  const m=+$('swm').value;
+  if(m<1){swNext=0;return;}
+  if(!swNext)swNext=now+1000*nextDur(m);
+  if(now>=swNext){swap=!swap;swNext=now+1000*nextDur(m);}
+}
+$('sw').onclick=()=>{swap=!swap;};
+$('swm').onchange=()=>{swNext=0;};
+const sh=$('swh');sh.onpointerdown=()=>{swHold=true;};
+['pointerup','pointerleave','pointercancel'].forEach(t=>sh.addEventListener(t,()=>{swHold=false;}));  
 function draw(now){
   requestAnimationFrame(draw);
   NOW=now/1000;
   const dt=Math.min(.1,(now-(draw.p||now))/1000);draw.p=now;
+  swapTick(now);
+  stepFrames(dt);
   if(v1.readyState<2)return;
   if(lb>la&&v1.currentTime>=lb){v1.currentTime=la;v2.currentTime=la;}
   if(!v1.paused&&!v2.seeking&&v2.readyState>1&&Math.abs(v2.currentTime-v1.currentTime)>.1)v2.currentTime=v1.currentTime;
-  cx.drawImage(v1,0,0,W,H);
-  if(v2.readyState>1&&!v2.seeking){v2x.drawImage(v2,0,0,W,H);v2has=true;}
-  trx.globalCompositeOperation='destination-out';trx.fillStyle='rgba(0,0,0,'+(1-Math.exp(-dt/.7))+')';trx.fillRect(0,0,W,H);
+  v1x.drawImage(v1,0,0,W,H);
+if(v2.readyState>1&&!v2.seeking){v2x.drawImage(v2,0,0,W,H);v2has=true;}
+const sw=(swap!==swHold)&&v2has,A=sw?v2c:v1c,B=sw?v1c:v2c;
+cx.drawImage(A,0,0);
+  ;trx.fillStyle='rgba(0,0,0,'+(1-Math.exp(-dt/.7))+')';trx.fillRect(0,0,W,H);
   const lv=level(now);
   if(v2has){
     mmx.globalCompositeOperation='source-over';mmx.globalAlpha=1;mmx.clearRect(0,0,W,H);mmx.drawImage(mk,0,0);mmx.drawImage(tr,0,0);
-    if(mode==='torch'&&last)torch(last,mmx);
     mmx.fillStyle='#fff';if(frames.length)mmx.fill(allPath());
     if(lv>0){mmx.globalAlpha=lv;mmx.fillRect(0,0,W,H);mmx.globalAlpha=1;}
-    tpx.globalCompositeOperation='source-over';tpx.clearRect(0,0,W,H);tpx.drawImage(v2c,0,0);
+    tpx.globalCompositeOperation='source-over';tpx.clearRect(0,0,W,H);tpx.drawImage(B,0,0);
     tpx.globalCompositeOperation='destination-in';tpx.drawImage(mm,0,0);
     cx.drawImage(tp,0,0);
   }
