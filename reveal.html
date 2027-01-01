@@ -2113,8 +2113,8 @@ body.max #v-app canvas{position:fixed;left:50%;top:50%;transform:translate(-50%,
   回転<input type="range" id="v-fr" min="0" max="360" value="0">
   <button id="v-fdel">選択を削除</button>
   <label><input type="checkbox" id="v-fo" checked>枠線</label></div>
-<div class="r">枠の動き<select id="v-mv"><option value="0">なし</option><option value="1">左右</option><option value="2">円</option><option value="3">ふわふわ</option></select>
-  <option value="4">ランダム徘徊</option><option value="5">DVDバウンス</option>速さ<input type="range" id="v-mvs" min="0.2" max="3" step="0.1" value="1"></div>
+<div class="r">枠の動き<select id="v-mv"><option value="0">なし</option><option value="1">左右</option><option value="2">円</option><option value="3">ふわふわ</option><option value="4">ランダム徘徊</option><option value="5">DVDバウンス</option></select>
+  速さ<input type="range" id="v-mvs" min="0.2" max="3" step="0.1" value="1"></div>
 <div class="r">入れ替え<button id="v-sw">⇄ 入れ替える</button><button id="v-swh">押してる間だけ</button>
   <select id="v-swm"><option value="0">手動</option><option value="1">自動(一定)</option><option value="2">乱数</option><option value="3">乱数チラ見せ</option></select>
   間隔(秒)<input type="number" id="v-swa" value="3" min="0.2" step="0.1">〜<input type="number" id="v-swb" value="8" min="0.2" step="0.1"></div>
@@ -2272,7 +2272,6 @@ function draw(now){
 if(v2.readyState>1&&!v2.seeking){v2x.drawImage(v2,0,0,W,H);v2has=true;}
 const sw=(swap!==swHold)&&v2has,A=sw?v2c:v1c,B=sw?v1c:v2c;
 cx.drawImage(A,0,0);
-  ;trx.fillStyle='rgba(0,0,0,'+(1-Math.exp(-dt/.7))+')';trx.fillRect(0,0,W,H);
   const lv=level(now);
   if(v2has){
     mmx.globalCompositeOperation='source-over';mmx.globalAlpha=1;mmx.clearRect(0,0,W,H);mmx.drawImage(mk,0,0);mmx.drawImage(tr,0,0);
