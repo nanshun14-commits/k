@@ -2107,7 +2107,7 @@ body.max #v-app canvas{position:fixed;left:50%;top:50%;transform:translate(-50%,
   <div class="r">音<select id="v-aud"><option value="0">なし</option><option value="1">元動画</option><option value="2">生成後動画</option><option value="3">見えてる土台に連動</option></select>
   音量<input type="range" id="v-vol" min="0" max="100" value="80"></div>
 <div class="r">モード
-  <button id="v-m-brush" class="on">ブラシ</button><button id="v-m-erase">消しゴム</button><button id="v-m-torch">懐中電灯</button><button id="v-m-frame">紳士枠</button>
+  <button id="v-m-brush" class="on">ブラシ</button><button id="v-m-pin">固定ブラシ</button><button id="v-m-erase">消しゴム</button><button id="v-m-torch">懐中電灯</button><button id="v-m-frame">紳士枠</button>
   太さ<input type="range" id="v-bs" min="10" max="200" value="50"><button id="v-reset">リセット</button></div>
 <div class="r">枠
   <button data-s="circle">○</button><button data-s="rect">□</button><button data-s="tri">△</button><button data-s="heart">♡</button><button data-s="star">☆</button>
@@ -2115,6 +2115,14 @@ body.max #v-app canvas{position:fixed;left:50%;top:50%;transform:translate(-50%,
   回転<input type="range" id="v-fr" min="0" max="360" value="0">
   <button id="v-fdel">選択を削除</button>
   <label><input type="checkbox" id="v-fo" checked>枠線</label></div>
+<div class="r">一斉出し
+  個数<input type="number" id="v-mn" value="5" min="1" max="200">
+  大きさ<input type="number" id="v-ms" value="20" min="5" max="120">
+  早さ<input type="number" id="v-mp" value="1" min="0.1" max="5" step="0.1">
+  ばらつき%<input type="number" id="v-mj" value="30" min="0" max="90">
+  動き<select id="v-mm"><option value="4">ランダム徘徊</option><option value="5">DVDバウンス</option><option value="0">静止</option></select>
+  形<select id="v-mt"><option value="rand">ランダム</option><option value="circle">○</option><option value="rect">□</option><option value="tri">△</option><option value="heart">♡</option><option value="star">☆</option></select>
+  <button id="v-spawn">一斉に出す</button><button id="v-spawnclr">出した枠を消す</button></div>
 <div class="r">枠の動き<select id="v-mv"><option value="0">なし</option><option value="1">左右</option><option value="2">円</option><option value="3">ふわふわ</option><option value="4">ランダム徘徊</option><option value="5">DVDバウンス</option></select>
   速さ<input type="range" id="v-mvs" min="0.2" max="3" step="0.1" value="1"></div>
 <div class="r">入れ替え<button id="v-sw">⇄ 入れ替える</button><button id="v-swh">押してる間だけ</button>
@@ -2136,6 +2144,7 @@ const tp=document.createElement('canvas'),tpx=tp.getContext('2d');
 const tr=document.createElement('canvas'),trx=tr.getContext('2d');
 const v2c=document.createElement('canvas'),v2x=v2c.getContext('2d');let v2has=false;v2c.width=480;v2c.height=640;
 const v1c=document.createElement('canvas'),v1x=v1c.getContext('2d');v1c.width=480;v1c.height=640;
+const pk=document.createElement('canvas'),pkx=pk.getContext('2d');
 let W=480,H=640;
 const CAP=matchMedia('(pointer:coarse)').matches?720:1280;
 function fit(){
@@ -2145,7 +2154,7 @@ function fit(){
   const s=Math.min(aw/W,ah/H);
   cv.style.width=Math.round(W*s)+'px';cv.style.height=Math.round(H*s)+'px';cv.style.maxWidth=cv.style.maxHeight='none';
 }
-function size(w,h){const s=Math.min(1,CAP/Math.max(w,h));W=Math.round(w*s);H=Math.round(h*s);[cv,mk,mm,tp,tr,v2c,v1c].forEach(c=>{c.width=W;c.height=H;});fit();}
+function size(w,h){const s=Math.min(1,CAP/Math.max(w,h));W=Math.round(w*s);H=Math.round(h*s);[cv,mk,mm,tp,tr,v2c,v1c,pk].forEach(c=>{c.width=W;c.height=H;});fit();}
 addEventListener('resize',fit);
 const mkv=()=>{const v=document.createElement('video');v.muted=true;v.loop=true;v.setAttribute('playsinline','');v.style.cssText='position:fixed;left:-9999px;width:2px';document.body.appendChild(v);return v;};
 const v1=mkv(),v2=mkv();
@@ -2187,11 +2196,17 @@ $('fdel').onclick=()=>{if(frames[sel]){frames.splice(sel,1);sel=-1;}};
 
 // ---- ブラシ/懐中電灯 ----
 let mode='brush',last=null;
-const MODES=['brush','erase','torch','frame'];
+const MODES=['brush','pin','erase','torch','frame'];
 function setMode(m){mode=m;MODES.forEach(k=>$('m-'+k).classList.toggle('on',k===m));}
 MODES.forEach(k=>$('m-'+k).onclick=()=>setMode(k));
 function pos(e){const r=cv.getBoundingClientRect();return{x:(e.clientX-r.left)*W/r.width,y:(e.clientY-r.top)*H/r.height};}
-function stroke(a,b){mkx.globalCompositeOperation=mode==='erase'?'destination-out':'source-over';mkx.strokeStyle='#fff';mkx.lineCap='round';mkx.lineWidth=$('bs').value*(W/480);mkx.beginPath();mkx.moveTo(a.x,a.y);mkx.lineTo(b.x+.01,b.y);mkx.stroke();}
+function stroke(a,b){
+  const w=$('bs').value*(W/480);
+  const doit=(c,op)=>{c.globalCompositeOperation=op;c.strokeStyle='#fff';c.lineCap='round';c.lineWidth=w;c.beginPath();c.moveTo(a.x,a.y);c.lineTo(b.x+.01,b.y);c.stroke();};
+  if(mode==='pin')doit(pkx,'source-over');
+  else if(mode==='erase'){doit(mkx,'destination-out');doit(pkx,'destination-out');}
+  else doit(mkx,'source-over');
+}
 function torch(p){
   const r=$('bs').value*(W/480)/2;
   trx.globalCompositeOperation='source-over';trx.fillStyle='#fff';trx.beginPath();trx.arc(p.x,p.y,r,0,7);trx.fill();
@@ -2205,7 +2220,7 @@ cv.onpointermove=e=>{const p=pos(e);
   if(mode==='frame'){const f=frames[sel];if(fd&&f){f.x=p.x/W+fd.dx;f.y=p.y/H+fd.dy;}}
   else if(last){if(mode==='torch')torchLine(last,p);else stroke(last,p);last=p;}};
 cv.onpointerup=cv.onpointercancel=()=>{last=null;fd=null;trx.clearRect(0,0,W,H);};
-$('reset').onclick=()=>{mkx.clearRect(0,0,W,H);trx.clearRect(0,0,W,H);frames=[];sel=-1;$('lv').value=0;if(auto)$('auto').click();};
+$('reset').onclick=()=>{mkx.clearRect(0,0,W,H);pkx.clearRect(0,0,W,H);trx.clearRect(0,0,W,H);frames=[];sel=-1;$('lv').value=0;if(auto)$('auto').click();};
 
 // ---- 全体リビール/自動往復/押してる間 ----
 let auto=false,t0=0,hold=false;
@@ -2226,10 +2241,10 @@ function initMv(f){
   if(f.tx===undefined){f.tx=Math.random();f.ty=Math.random();}
 }
 function stepFrames(dt){
-  const sp=.25*$('mvs').value,m=Math.min(W,H)/2;
+  const sp0=.25*$('mvs').value,m=Math.min(W,H)/2;let sp=sp0;
   frames.forEach((f,i)=>{
     if(f.mv<4||(fd&&i===sel))return;
-    initMv(f);
+    initMv(f);sp=f.sp?.25*f.sp:sp0;
     const rx=Math.min(.5,f.s*m/W),ry=Math.min(.5,f.s*m/H);
     if(f.mv==5){
       f.x+=f.vx*sp*dt;f.y+=f.vy*sp*dt;
@@ -2283,6 +2298,18 @@ function setAud(want){
   g2.gain.setTargetAtTime(want==2?vol:0,ac.currentTime,.02);
 }
 $('aud').onchange=initAudio;
+$('spawn').onclick=()=>{
+  const n=Math.max(1,Math.min(200,+$('mn').value||1)),s=(+$('ms').value||20)/100,sp=+$('mp').value||1;
+  const j=(+$('mj').value||0)/100,mv=+$('mm').value,ts=Object.keys(UNIT),tsel=$('mt').value;
+  for(let i=0;i<n;i++){
+    const k1=1+(Math.random()*2-1)*j,k2=1+(Math.random()*2-1)*j;
+    const sz=Math.max(.03,s*k1),r=sz*Math.min(W,H)/2,rx=Math.min(.5,r/W),ry=Math.min(.5,r/H);
+    frames.push({t:tsel==='rand'?ts[Math.random()*ts.length|0]:tsel,s:sz,rot:Math.random()*360,mv,sp:Math.max(.05,sp*k2),spawned:1,
+      x:rx+Math.random()*(1-2*rx),y:ry+Math.random()*(1-2*ry)});
+  }
+  sel=-1;
+};
+$('spawnclr').onclick=()=>{frames=frames.filter(f=>!f.spawned);sel=-1;};
 function draw(now){
   requestAnimationFrame(draw);
   NOW=now/1000;
@@ -2304,6 +2331,9 @@ const au=+$('aud').value;setAud(au==3?(sw?2:1):au);
     if(lv>0){mmx.globalAlpha=lv;mmx.fillRect(0,0,W,H);mmx.globalAlpha=1;}
     tpx.globalCompositeOperation='source-over';tpx.clearRect(0,0,W,H);tpx.drawImage(B,0,0);
     tpx.globalCompositeOperation='destination-in';tpx.drawImage(mm,0,0);
+    cx.drawImage(tp,0,0);
+    tpx.globalCompositeOperation='source-over';tpx.clearRect(0,0,W,H);tpx.drawImage(v2c,0,0);
+    tpx.globalCompositeOperation='destination-in';tpx.drawImage(pk,0,0);
     cx.drawImage(tp,0,0);
   }
   if($('fo').checked)outline();
